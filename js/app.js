@@ -1,0 +1,408 @@
+/* 파생상품투자권유자문인력 랜덤 퀴즈 — 서버 없이 file:// 로 동작 */
+(function () {
+  'use strict';
+
+  var EXAM_DATE = new Date(2026, 11, 20); // 2026-12-20
+  var STORE_KEY = 'dqz.v1';
+  var NUMS = ['①', '②', '③', '④'];
+
+  var SUBJECTS = {
+    1: { name: '1과목', title: '파생상품Ⅰ', areas: '선물 13 · 옵션 12' },
+    2: { name: '2과목', title: '파생상품Ⅱ', areas: '스왑 8 · 기타파생상품·파생결합증권 17' },
+    3: { name: '3과목', title: '리스크관리 및 직무윤리', areas: '리스크관리 8 · 영업실무 5 · 직무윤리·투자자분쟁예방 12' },
+    4: { name: '4과목', title: '파생상품법규', areas: '자본시장법규(금소법 포함) 17 · 협회규정 4 · 거래소규정 4' }
+  };
+  var MODES = [
+    { id: 'all', label: '전체 랜덤', desc: '선택 범위 전체' },
+    { id: 'unseen', label: '안 푼 문제', desc: '처음 보는 문제만' },
+    { id: 'wrong', label: '틀린 문제', desc: '마지막에 틀린 문제' },
+    { id: 'starred', label: '별표 문제', desc: '★ 표시한 문제' }
+  ];
+
+  /* ---------- 데이터 ---------- */
+  var BANK = (window.QUESTION_BANK || []).filter(function (q) {
+    return q && q.id && SUBJECTS[q.subject] && Array.isArray(q.choices) && q.choices.length === 4 &&
+      q.answer >= 1 && q.answer <= 4 && q.question;
+  });
+  var BY_ID = {};
+  BANK.forEach(function (q) { BY_ID[q.id] = q; });
+
+  /* ---------- 저장소 (실패해도 동작) ---------- */
+  var store = load();
+  function load() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { s = null; }
+    s = s || {};
+    s.sel = Array.isArray(s.sel) && s.sel.length ? s.sel : [1, 2, 3, 4];
+    s.mode = s.mode || 'all';
+    s.hist = s.hist || {};
+    s.star = s.star || {};
+    s.deck = s.deck || null;
+    return s;
+  }
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* 저장 불가 환경 */ }
+  }
+
+  /* ---------- DOM ---------- */
+  function $(id) { return document.getElementById(id); }
+  var el = {
+    home: $('viewHome'), quiz: $('viewQuiz'), done: $('viewDone'),
+    btnHome: $('btnHome'), dday: $('dday'), sessionStat: $('sessionStat'),
+    progressWrap: $('progressWrap'), progressBar: $('progressBar'),
+    subjectList: $('subjectList'), modeList: $('modeList'), btnSelectAll: $('btnSelectAll'), btnReset: $('btnReset'),
+    qSubject: $('qSubject'), qArea: $('qArea'), qLevel: $('qLevel'), qNo: $('qNo'), qText: $('qText'), qBox: $('qBox'),
+    choices: $('choices'), result: $('result'), resultHead: $('resultHead'), explain: $('explain'), ref: $('ref'),
+    doneTitle: $('doneTitle'), doneScore: $('doneScore'), doneSubjects: $('doneSubjects'),
+    btnStar: $('btnStar'), btnPrimary: $('btnPrimary'), btnSecondary: $('btnSecondary'), toast: $('toast')
+  };
+
+  var view = 'home';
+  var cur = null;       // 현재 문제
+  var picked = 0;       // 선택한 보기(1~4)
+  var checked = false;  // 정답 확인 여부
+
+  /* ---------- 유틸 ---------- */
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function pct(c, n) { return n ? Math.round(c / n * 100) : 0; }
+  function make(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  var toastTimer = null;
+  function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.toast.hidden = true; }, 2200);
+  }
+  function selKey() { return store.sel.slice().sort().join(',') + '|' + store.mode; }
+
+  function pool(mode, sel) {
+    return BANK.filter(function (q) {
+      if (sel.indexOf(q.subject) < 0) return false;
+      var h = store.hist[q.id];
+      if (mode === 'unseen') return !h;
+      if (mode === 'wrong') return h && h.last === 0;
+      if (mode === 'starred') return !!store.star[q.id];
+      return true;
+    });
+  }
+
+  /* ---------- D-day ---------- */
+  function renderDday() {
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var d = Math.round((EXAM_DATE - today) / 86400000);
+    if (d > 0) el.dday.textContent = 'D-' + d;
+    else if (d === 0) el.dday.textContent = 'D-DAY';
+    else el.dday.hidden = true;
+  }
+
+  /* ---------- 시작 화면 ---------- */
+  function renderHome() {
+    view = 'home';
+    show(el.home);
+    el.btnHome.hidden = true;
+    el.sessionStat.hidden = true;
+    el.progressWrap.hidden = true;
+    el.btnStar.hidden = true;
+
+    // 과목
+    el.subjectList.textContent = '';
+    [1, 2, 3, 4].forEach(function (s) {
+      var qs = BANK.filter(function (q) { return q.subject === s; });
+      var seen = 0, n = 0, c = 0;
+      qs.forEach(function (q) {
+        var h = store.hist[q.id];
+        if (h) { seen++; n += h.n; c += h.c; }
+      });
+      var on = store.sel.indexOf(s) >= 0;
+      var b = make('button', 'subject');
+      b.type = 'button';
+      b.setAttribute('role', 'checkbox');
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      var chk = make('span', 'check');
+      chk.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      var name = make('span', 'subject-name', SUBJECTS[s].name + ' ');
+      name.appendChild(make('small', null, SUBJECTS[s].title));
+      var areas = make('span', 'subject-areas', SUBJECTS[s].areas);
+      var stat = make('span', 'subject-stat');
+      var meter = make('span', 'meter');
+      var fill = make('i');
+      fill.style.width = (qs.length ? seen / qs.length * 100 : 0) + '%';
+      meter.appendChild(fill);
+      stat.appendChild(make('span', null, '푼 문제 ' + seen + '/' + qs.length));
+      stat.appendChild(meter);
+      stat.appendChild(make('span', null, n ? '정답률 ' + pct(c, n) + '%' : '정답률 -'));
+      b.appendChild(chk); b.appendChild(name); b.appendChild(areas); b.appendChild(stat);
+      b.addEventListener('click', function () {
+        var i = store.sel.indexOf(s);
+        if (i >= 0) store.sel.splice(i, 1); else store.sel.push(s);
+        store.sel.sort();
+        save();
+        renderHome();
+      });
+      el.subjectList.appendChild(b);
+    });
+    el.btnSelectAll.textContent = store.sel.length === 4 ? '전체 해제' : '전체 선택';
+
+    // 풀이 방식
+    el.modeList.textContent = '';
+    MODES.forEach(function (m) {
+      var cnt = pool(m.id, store.sel).length;
+      var b = make('button', 'mode');
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', store.mode === m.id ? 'true' : 'false');
+      b.appendChild(make('b', null, m.label));
+      b.appendChild(make('span', null, cnt + '문항 · ' + m.desc));
+      b.addEventListener('click', function () { store.mode = m.id; save(); renderHome(); });
+      el.modeList.appendChild(b);
+    });
+
+    // 하단 버튼
+    var total = pool(store.mode, store.sel).length;
+    var d = store.deck;
+    var resumable = d && d.key === selKey() && d.pos < d.ids.length && d.pos > 0;
+    el.btnSecondary.hidden = !resumable;
+    el.btnSecondary.textContent = '새로 섞기';
+    el.btnPrimary.disabled = !store.sel.length || (!resumable && !total);
+    if (!store.sel.length) el.btnPrimary.textContent = '과목을 선택하세요';
+    else if (resumable) el.btnPrimary.textContent = '이어서 풀기 (' + d.pos + '/' + d.ids.length + ')';
+    else if (!total) el.btnPrimary.textContent = '해당하는 문제가 없어요';
+    else el.btnPrimary.textContent = total + '문항 랜덤 풀기';
+  }
+
+  function newDeck() {
+    var ids = shuffle(pool(store.mode, store.sel).map(function (q) { return q.id; }));
+    store.deck = { key: selKey(), ids: ids, pos: 0, sess: { n: 0, c: 0, sub: {} } };
+    save();
+  }
+
+  /* ---------- 문제 화면 ---------- */
+  function startQuiz(fresh) {
+    var d = store.deck;
+    if (fresh || !d || d.key !== selKey() || d.pos >= d.ids.length) newDeck();
+    if (!store.deck.ids.length) { toast('해당하는 문제가 없어요'); renderHome(); return; }
+    nextQuestion();
+  }
+
+  function nextQuestion() {
+    var d = store.deck;
+    while (d.pos < d.ids.length && !BY_ID[d.ids[d.pos]]) d.pos++; // 삭제된 문항 건너뛰기
+    if (d.pos >= d.ids.length) { renderDone(); return; }
+    cur = BY_ID[d.ids[d.pos]];
+    picked = 0;
+    checked = false;
+    renderQuestion();
+  }
+
+  function renderQuestion() {
+    view = 'quiz';
+    show(el.quiz);
+    el.btnHome.hidden = false;
+    el.sessionStat.hidden = false;
+    el.progressWrap.hidden = false;
+    el.btnStar.hidden = false;
+    el.btnSecondary.hidden = true;
+
+    var q = cur, d = store.deck;
+    el.qSubject.textContent = SUBJECTS[q.subject].name;
+    el.qArea.textContent = (q.source ? '[교안 ' + q.source + '] ' : '') + q.area + (q.chapter && q.chapter !== q.area ? ' · ' + q.chapter : '');
+    el.qLevel.textContent = '';
+    for (var i = 1; i <= 3; i++) el.qLevel.appendChild(make('i', i <= (q.difficulty || 2) ? 'on' : ''));
+    el.qLevel.setAttribute('aria-label', '난이도 ' + (q.difficulty || 2) + '/3');
+    el.qNo.textContent = (d.pos + 1) + '.';
+    el.qText.textContent = q.question;
+    el.qBox.hidden = !q.box;
+    el.qBox.textContent = q.box || '';
+
+    el.choices.textContent = '';
+    q.choices.forEach(function (text, idx) {
+      var li = make('li');
+      var b = make('button', 'choice');
+      b.type = 'button';
+      b.dataset.n = idx + 1;
+      b.appendChild(make('span', 'num', String(idx + 1)));
+      b.appendChild(make('span', 'ctext', text));
+      b.addEventListener('click', function () { pick(idx + 1); });
+      li.appendChild(b);
+      el.choices.appendChild(li);
+    });
+
+    el.result.hidden = true;
+    updateStar();
+    updateSession();
+    updatePrimary();
+    window.scrollTo(0, 0);
+  }
+
+  function pick(n) {
+    if (checked) return;
+    picked = n;
+    Array.prototype.forEach.call(el.choices.querySelectorAll('.choice'), function (b) {
+      b.classList.toggle('selected', +b.dataset.n === n);
+    });
+    updatePrimary();
+  }
+
+  function check() {
+    if (checked || !picked) return;
+    checked = true;
+    var q = cur, ok = picked === q.answer, d = store.deck;
+
+    var h = store.hist[q.id] || { n: 0, c: 0, last: 0 };
+    h.n++; if (ok) h.c++; h.last = ok ? 1 : 0;
+    store.hist[q.id] = h;
+    d.sess.n++; if (ok) d.sess.c++;
+    var sb = d.sess.sub[q.subject] || [0, 0];
+    sb[0]++; if (ok) sb[1]++;
+    d.sess.sub[q.subject] = sb;
+    d.pos++;
+    save();
+
+    Array.prototype.forEach.call(el.choices.querySelectorAll('.choice'), function (b) {
+      var n = +b.dataset.n;
+      b.disabled = true;
+      b.classList.remove('selected');
+      if (n === q.answer) b.classList.add('correct');
+      else if (n === picked) b.classList.add('wrong');
+      else b.classList.add('dim');
+    });
+
+    el.resultHead.className = 'result-head ' + (ok ? 'ok' : 'bad');
+    el.resultHead.textContent = '';
+    el.resultHead.appendChild(make('span', 'badge', ok ? '✓' : '✕'));
+    el.resultHead.appendChild(make('span', null, ok ? '정답입니다' : '오답입니다'));
+    if (!ok) el.resultHead.appendChild(make('span', 'sub', '정답 ' + NUMS[q.answer - 1] + ' · 선택 ' + NUMS[picked - 1]));
+    el.explain.textContent = q.explanation || '';
+    el.ref.textContent = q.ref ? '근거: ' + q.ref : '';
+    el.ref.hidden = !q.ref;
+    el.result.hidden = false;
+
+    updateSession();
+    updatePrimary();
+    // 작은 화면에서 해설이 보이도록 스크롤
+    setTimeout(function () {
+      var r = el.result.getBoundingClientRect();
+      var barTop = window.innerHeight - document.querySelector('.actionbar').offsetHeight;
+      if (r.top > barTop - 80) window.scrollBy({ top: r.top - 120, behavior: 'smooth' });
+    }, 30);
+  }
+
+  function updatePrimary() {
+    if (view !== 'quiz') return;
+    if (checked) {
+      var last = store.deck.pos >= store.deck.ids.length;
+      el.btnPrimary.textContent = last ? '결과 보기' : '다음 문제';
+      el.btnPrimary.disabled = false;
+    } else {
+      el.btnPrimary.textContent = picked ? '정답 확인' : '보기를 선택하세요';
+      el.btnPrimary.disabled = !picked;
+    }
+  }
+
+  function updateSession() {
+    var d = store.deck, s = d.sess;
+    el.sessionStat.innerHTML = '';
+    el.sessionStat.appendChild(document.createTextNode('정답 '));
+    el.sessionStat.appendChild(make('b', null, s.c + '/' + s.n));
+    if (s.n) el.sessionStat.appendChild(document.createTextNode(' · ' + pct(s.c, s.n) + '%'));
+    el.progressBar.style.width = (d.ids.length ? d.pos / d.ids.length * 100 : 0) + '%';
+  }
+
+  function updateStar() {
+    var on = !!store.star[cur.id];
+    el.btnStar.setAttribute('aria-pressed', on ? 'true' : 'false');
+    el.btnStar.setAttribute('aria-label', on ? '별표 해제' : '별표 표시');
+  }
+
+  /* ---------- 완료 화면 ---------- */
+  function renderDone() {
+    view = 'done';
+    show(el.done);
+    el.btnHome.hidden = false;
+    el.btnStar.hidden = true;
+    el.progressBar.style.width = '100%';
+    var s = store.deck.sess;
+    el.doneScore.textContent = s.n ? (s.n + '문항 중 ' + s.c + '문항 정답 · 정답률 ' + pct(s.c, s.n) + '%') : '';
+    el.doneSubjects.textContent = '';
+    [1, 2, 3, 4].forEach(function (k) {
+      var v = s.sub[k];
+      if (!v) return;
+      var row = make('div', pct(v[1], v[0]) < 40 ? 'fail' : '');
+      row.appendChild(make('span', null, SUBJECTS[k].name + ' ' + SUBJECTS[k].title));
+      row.appendChild(make('span', null, v[1] + '/' + v[0] + ' (' + pct(v[1], v[0]) + '%' + (pct(v[1], v[0]) < 40 ? ' 과락권' : '') + ')'));
+      el.doneSubjects.appendChild(row);
+    });
+    el.btnSecondary.hidden = false;
+    el.btnSecondary.textContent = '처음으로';
+    el.btnPrimary.disabled = false;
+    el.btnPrimary.textContent = '다시 섞어서 풀기';
+  }
+
+  /* ---------- 공통 ---------- */
+  function show(v) {
+    [el.home, el.quiz, el.done].forEach(function (x) { x.hidden = x !== v; });
+  }
+
+  el.btnPrimary.addEventListener('click', function () {
+    if (view === 'home') startQuiz(false);
+    else if (view === 'quiz') { if (checked) nextQuestion(); else check(); }
+    else if (view === 'done') {
+      startQuiz(true);
+      if (view === 'home') toast('해당하는 문제가 없어요');
+    }
+  });
+  el.btnSecondary.addEventListener('click', function () {
+    if (view === 'home') startQuiz(true);
+    else renderHome();
+  });
+  el.btnHome.addEventListener('click', renderHome);
+  el.btnStar.addEventListener('click', function () {
+    if (!cur) return;
+    if (store.star[cur.id]) delete store.star[cur.id]; else store.star[cur.id] = 1;
+    save();
+    updateStar();
+    toast(store.star[cur.id] ? '별표 문제에 추가했어요' : '별표를 해제했어요');
+  });
+  el.btnSelectAll.addEventListener('click', function () {
+    store.sel = store.sel.length === 4 ? [] : [1, 2, 3, 4];
+    save();
+    renderHome();
+  });
+  el.btnReset.addEventListener('click', function () {
+    if (!window.confirm('푼 기록, 오답, 별표를 모두 지울까요?')) return;
+    store.hist = {}; store.star = {}; store.deck = null;
+    save();
+    renderHome();
+    toast('학습 기록을 초기화했어요');
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (view === 'quiz' && !checked && e.key >= '1' && e.key <= '4') { pick(+e.key); e.preventDefault(); return; }
+    if (e.key !== 'Enter' || el.btnPrimary.disabled) return;
+    var a = document.activeElement;
+    var onButton = a && a.tagName === 'BUTTON';
+    // 문제 화면에서는 보기에 포커스가 있어도 Enter = 확인/다음
+    if (!onButton || (view === 'quiz' && a.classList.contains('choice'))) {
+      el.btnPrimary.click(); e.preventDefault();
+    }
+  });
+
+  /* ---------- 시작 ---------- */
+  renderDday();
+  if (!BANK.length) {
+    el.subjectList.textContent = '문제 데이터(data/questions.js)를 불러오지 못했어요.';
+  }
+  renderHome();
+})();
