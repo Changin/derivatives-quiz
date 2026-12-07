@@ -1,0 +1,36 @@
+# ===== 개인정보 · 인증 · 비밀값 (절대 커밋 금지) =====
+.env
+.env.*
+*.pem
+*.key
+serviceAccount*.json
+*-adminsdk-*.json
+google-services.json
+GoogleService-Info.plist
+.firebase/
+firebase-debug*.log
+.firebaserc
+# 학습 기록·사용자 데이터 내보내기/백업
+progress*.json
+user-data*/
+users/
+*.backup
+*.bak
+
+# ===== 저작권 자료 · 작업 산출물 =====
+교안/
+*.zip
+quiz.txt
+scratchpad/
+tmp/
+*.log
+
+# ===== 로컬 도구 설정 =====
+.claude/
+.vscode/
+.idea/
+
+# ===== OS =====
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -3,7 +3,6 @@
   'use strict';
 
   var EXAM_DATE = new Date(2026, 11, 20); // 2026-12-20
-  var STORE_KEY = 'dqz.v1';
   var NUMS = ['①', '②', '③', '④'];
 
   var SUBJECTS = {
@@ -28,11 +27,11 @@
   BANK.forEach(function (q) { BY_ID[q.id] = q; });
 
   /* ---------- 저장소 (실패해도 동작) ---------- */
-  var store = load();
-  function load() {
-    var s = null;
-    try { s = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { s = null; }
-    s = s || {};
+  // 로그인하지 않으면 메모리에서만 유지(저장 X), 로그인하면 계정별로 Firestore에 저장(cloud.js)
+  try { localStorage.removeItem('dqz.v1'); } catch (e) { /* 이전 버전이 브라우저에 남긴 기록 정리 */ }
+  var store = normalize(null);
+  function normalize(s) {
+    s = s && typeof s === 'object' ? s : {};
     s.sel = Array.isArray(s.sel) && s.sel.length ? s.sel : [1, 2, 3, 4];
     s.mode = s.mode || 'all';
     s.hist = s.hist || {};
@@ -41,7 +40,7 @@
     return s;
   }
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* 저장 불가 환경 */ }
+    if (window.Cloud) window.Cloud.save(store);
   }
 
   /* ---------- DOM ---------- */
@@ -380,7 +379,7 @@
     renderHome();
   });
   el.btnReset.addEventListener('click', function () {
-    if (!window.confirm('푼 기록, 오답, 별표를 모두 지울까요?')) return;
+    if (!window.confirm('푼 기록, 오답, 별표를 모두 지울까요?' + (window.Cloud && window.Cloud.isSynced() ? '\n(내 계정에 저장된 기록도 지워져요)' : ''))) return;
     store.hist = {}; store.star = {}; store.deck = null;
     save();
     renderHome();
@@ -399,10 +398,61 @@
     }
   });
 
+  /* ---------- 계정 ---------- */
+  var acc = { block: $('accountBlock'), title: $('accountTitle'), desc: $('accountDesc'), btn: $('btnLogin'), btnText: $('btnLoginText') };
+  var lastUid = null;
+
+  function renderAccount(user, err) {
+    if (!window.Cloud || !window.Cloud.available) { acc.block.hidden = true; return; }
+    acc.block.hidden = false;
+    acc.btn.disabled = false;
+    if (user) {
+      acc.title.textContent = (user.displayName || '로그인됨') + ' 님';
+      acc.desc.textContent = err
+        ? '기록을 불러오지 못해 저장을 멈췄어요. 새로고침 후 다시 시도해 주세요.'
+        : '푼 기록·오답·별표가 내 계정에 자동 저장돼요.';
+      acc.btnText.textContent = '로그아웃';
+    } else {
+      acc.title.textContent = '로그인하지 않았어요';
+      acc.desc.textContent = '로그인하면 푼 기록·오답·별표가 내 계정에 저장돼요. 로그인하지 않으면 아무것도 저장되지 않아요.';
+      acc.btnText.textContent = 'Google로 로그인';
+    }
+  }
+
+  acc.btn.addEventListener('click', function () {
+    var C = window.Cloud;
+    if (C.user()) {
+      C.logout();
+    } else {
+      acc.btn.disabled = true;
+      C.login().catch(function (e) {
+        acc.btn.disabled = false;
+        if (e && e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') {
+          toast(e.code === 'auth/unauthorized-domain' ? '이 주소는 로그인 허용 도메인이 아니에요' : '로그인하지 못했어요');
+        }
+      });
+    }
+  });
+
+  if (window.Cloud) {
+    window.Cloud.onChange(function (user, err, data) {
+      var uid = user ? user.uid : null;
+      if (uid !== lastUid || data !== undefined) {
+        // 계정이 바뀌면 이전 계정(또는 게스트) 상태는 메모리에서 비우고 해당 계정 기록으로 교체
+        store = normalize(user && data ? data : null);
+        lastUid = uid;
+        cur = null;
+        renderHome();
+      }
+      renderAccount(user, err);
+    });
+  }
+
   /* ---------- 시작 ---------- */
   renderDday();
   if (!BANK.length) {
     el.subjectList.textContent = '문제 데이터(data/questions.js)를 불러오지 못했어요.';
   }
   renderHome();
+  renderAccount(null, null);
 })();
