@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 로그인한 본인의 문서(users/{내 uid})만 읽고 쓸 수 있음. 나머지는 전부 차단.
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if request.auth != null && request.auth.uid == uid
+                   && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+                   && request.resource.data.data is string
+                   && request.resource.data.data.size() < 200000;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
