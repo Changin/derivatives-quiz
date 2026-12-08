@@ -17,6 +17,13 @@ users/
 *.backup
 *.bak
 
+# ===== 퀴즈 문제 (Firestore에만 올림 · 공개 저장소에 커밋 금지) =====
+data/questions.js
+data/src/
+
+# ===== 의존성 =====
+node_modules/
+
 # ===== 저작권 자료 · 작업 산출물 =====
 교안/
 *.zip

@@ -1,0 +1,19 @@
+{
+  "name": "derivatives-quiz-admin",
+  "private": true,
+  "description": "퀴즈 문제 업로드·사용자 승인용 로컬 관리자 도구",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node quiz-admin.mjs check",
+    "upload": "node quiz-admin.mjs upload",
+    "approve": "node quiz-admin.mjs approve",
+    "revoke": "node quiz-admin.mjs revoke",
+    "list": "node quiz-admin.mjs list"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1"
+  }
+}

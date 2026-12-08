@@ -40,20 +40,20 @@
 
     <!-- ===== 시작 화면 ===== -->
     <main class="view" id="viewHome">
-      <section class="block account" id="accountBlock" hidden>
+      <section class="block account" id="accountBlock">
         <div class="account-row">
           <div class="account-text">
-            <b id="accountTitle">로그인하지 않았어요</b>
-            <span id="accountDesc">로그인하면 푼 기록·오답·별표가 내 계정에 저장돼요. 로그인하지 않으면 아무것도 저장되지 않아요.</span>
+            <b id="accountTitle">로그인이 필요해요</b>
+            <span id="accountDesc">로그인 상태를 확인하고 있어요.</span>
           </div>
-          <button class="btn-google" id="btnLogin" type="button">
+          <button class="btn-google" id="btnLogin" type="button" hidden>
             <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.6-4-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
             <span id="btnLoginText">Google로 로그인</span>
           </button>
         </div>
       </section>
 
-      <section class="block">
+      <section class="block" id="subjectBlock" hidden>
         <div class="block-head">
           <h2>출제범위</h2>
           <button class="link-btn" id="btnSelectAll" type="button">전체 선택</button>
@@ -61,7 +61,7 @@
         <div class="subject-list" id="subjectList"></div>
       </section>
 
-      <section class="block">
+      <section class="block" id="modeBlock" hidden>
         <div class="block-head"><h2>풀이 방식</h2></div>
         <div class="mode-list" id="modeList" role="radiogroup" aria-label="풀이 방식"></div>
       </section>
@@ -75,7 +75,7 @@
           <li><b>4과목</b> 파생상품법규 25문항 · 자본시장법규 17, 협회규정 4, 거래소규정 4</li>
           <li>4지선다 100문항 · 전체 60점 이상, 과목별 40% 이상 득점 시 합격</li>
         </ul>
-        <button class="link-btn danger" id="btnReset" type="button">학습 기록 초기화</button>
+        <button class="link-btn danger" id="btnReset" type="button" hidden>학습 기록 초기화</button>
       </section>
     </main>
 
@@ -128,7 +128,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
-  <script src="data/questions.js"></script>
   <script src="js/firebase-config.js"></script>
   <script src="js/cloud.js"></script>
   <script src="js/app.js"></script>

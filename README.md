@@ -1,30 +1,64 @@
 # 파생상품투자권유자문인력 랜덤 퀴즈
 
-서버 없이 `index.html`을 더블클릭해 브라우저(Chrome·Edge)에서 열면 게스트 모드로 바로 동작합니다. 구글 로그인은 웹(http/https)에 배포했을 때만 쓸 수 있습니다.
+문제는 저장소에 없고 Firestore에만 있습니다. **관리자가 승인한 Google 계정으로 로그인해야** 문제를 볼 수 있습니다. 로그인하지 않은 게스트나 승인되지 않은 계정에게는 문제를 보내지 않습니다. 이 검사는 Firestore 보안 규칙이 Google 서버에서 합니다.
 
 ## 구성
 - `index.html` · `css/style.css` · `js/app.js` — 앱
-- `js/cloud.js` · `js/firebase-config.js` — 구글 로그인·계정별 저장(Firebase)
-- `firestore.rules` — Firestore 보안 규칙(본인 문서만 접근)
-- `data/questions.js` — 문제 데이터(자동 생성)
-- `data/src/*.json` — 단원별 원본 문제 파일
-- `build-data.ps1` — 원본 JSON을 검증해서 `data/questions.js`로 합치는 스크립트
+- `js/cloud.js` · `js/firebase-config.js` — 구글 로그인, 승인 확인, 문제·기록 불러오기(Firebase)
+- `firestore.rules` — Firestore 보안 규칙 (승인된 계정만 문제·기록 접근)
+- `admin/quiz-admin.mjs` — 로컬 관리자 도구 (문제 검증·업로드, 사용자 승인·취소)
+- `data/src/*.json` — 단원별 원본 문제 파일. **로컬에만 두고 git에는 올리지 않습니다** (`.gitignore`)
+
+## Firestore 데이터 구조
+| 경로 | 내용 | 앱에서 접근 |
+|---|---|---|
+| `questions/{원본 파일 이름}` | `data`: 문항 배열 JSON 문자열, `count`, `updatedAt` | 승인된 계정만 읽기 |
+| `allowedUsers/{소문자 이메일}` | 문서가 있으면 승인. `approvedAt` | 불가 (관리자 도구·콘솔로만) |
+| `users/{uid}` | 학습 기록 `data`(JSON 문자열), `updatedAt` | 승인된 본인만 읽기·쓰기 |
+
+승인 조건은 세 가지입니다. Google 로그인을 했고, 이메일이 인증돼 있고(`email_verified`), `allowedUsers/{이메일}` 문서가 있어야 합니다. 승인을 취소하면 그 계정은 다음 요청부터 문제와 기록을 모두 읽을 수 없습니다.
+
+## 최초 설정 (1회)
+1. [Firebase 콘솔](https://console.firebase.google.com) > Authentication > Sign-in method에서 **Google**을 사용 설정합니다.
+2. Authentication > Settings > 승인된 도메인에 배포 주소(예: `아이디.github.io`)를 추가합니다. 로컬 테스트용 `localhost`는 기본으로 들어 있습니다.
+3. Firestore Database > 규칙 탭에 `firestore.rules` 내용을 붙여넣고 **게시**합니다.
+4. 프로젝트 설정 > 서비스 계정 > **새 비공개 키 생성**으로 키(JSON)를 받습니다.
+   - 이 키는 프로젝트 전체 관리자 권한을 가집니다. **저장소 폴더 밖**(예: `C:\Users\<사용자>\keys\`)에 두고, 절대 커밋하거나 공유하지 마세요.
+5. 관리자 도구를 설치합니다 (Node.js 22 이상 필요).
+   ```powershell
+   cd admin
+   npm.cmd install
+   ```
+
+## 관리자 도구 사용법
+`admin` 폴더에서 실행합니다. 키 경로는 매번 `--key`로 주거나, 세션마다 한 번 환경변수로 지정합니다.
+
+```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\Users\<사용자>\keys\derivatives-quiz-xxxx.json'
+
+node quiz-admin.mjs check                      # data/src/*.json 검증만 (키 불필요)
+node quiz-admin.mjs upload                     # 검증 후 업로드 (로컬에 없는 문서는 Firestore에서도 삭제)
+node quiz-admin.mjs approve friend@gmail.com   # 승인 (여러 개 가능)
+node quiz-admin.mjs revoke friend@gmail.com    # 승인 취소
+node quiz-admin.mjs list                       # 승인 명단
+```
+
+- 이메일은 소문자로 바꿔 저장합니다. 상대방이 로그인할 Google 계정 이메일을 그대로 받으면 됩니다.
+- Firebase 콘솔에서 직접 승인해도 됩니다. `allowedUsers` 컬렉션에 문서 ID를 **소문자 이메일**로 해서 문서를 추가하면 됩니다. 필드는 아무거나 상관없습니다.
+- PowerShell에서 `npm`이 실행 정책 오류로 막히면 `npm.cmd`로 실행하세요.
+- 회사망처럼 인증서를 검사하는 네트워크에서 `SELF_SIGNED_CERT_IN_CHAIN` 오류가 나면 `$env:NODE_OPTIONS='--use-system-ca'`를 먼저 실행하세요.
 
 ## 문제 수정·추가
-1. `data/src/` 아래 JSON 파일을 고칩니다.
-2. PowerShell에서 실행합니다: `powershell -ExecutionPolicy Bypass -File .\build-data.ps1`
+1. `data/src/` 아래 JSON 파일을 고칩니다. 새 파일을 추가해도 됩니다. 파일 이름은 영문·숫자·`-`·`_`만 쓸 수 있고, 파일 하나가 Firestore 문서 하나가 됩니다(파일당 900KB 이하).
+2. `node quiz-admin.mjs check`로 검증합니다.
+3. `node quiz-admin.mjs upload`로 올립니다. 사용자는 새로고침하면 바뀐 문제를 받습니다.
 
-## 학습 기록 · 구글 로그인
-- 로그인하지 않으면 푼 기록·오답·별표·이어풀기 상태가 **어디에도 저장되지 않습니다**(새로고침하면 초기화).
-- Google로 로그인하면 계정(uid)별로 Firestore `users/{uid}` 문서 하나에 자동 저장되고, 다른 기기에서도 이어집니다. 이름·이메일은 저장하지 않습니다.
-- 로그인은 http(s) 주소에서만 동작합니다. `index.html`을 더블클릭(file://)해서 열면 로그인 버튼이 동작하지 않습니다.
+`data/src/`는 git에 올리지 않습니다. 원본 파일은 따로 백업해 두세요.
 
-### 구글 로그인 설정 (최초 1회)
-1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트를 만들고 **웹 앱**을 추가합니다.
-2. Authentication > Sign-in method에서 **Google**을 사용 설정합니다.
-3. Authentication > Settings > 승인된 도메인에 배포 주소(예: `아이디.github.io`)를 추가합니다. 로컬 테스트용 `localhost`는 기본 포함입니다.
-4. Firestore Database를 만들고, 규칙 탭에 `firestore.rules` 내용을 붙여넣어 게시합니다. **이 규칙이 본인 기록만 접근하도록 막는 핵심 보안 장치입니다.**
-5. 웹 앱의 설정값을 `js/firebase-config.js`에 넣습니다. 이 값은 공개용 식별자라 git에 올려도 됩니다.
+## 학습 기록
+- 승인된 계정으로 로그인하면 푼 기록·오답·별표·이어풀기 상태가 Firestore `users/{uid}` 문서 하나에 자동 저장되고, 다른 기기에서도 이어집니다. 이름·이메일은 저장하지 않습니다.
+- 로그아웃하면 화면과 메모리에서 문제와 기록을 모두 비웁니다.
+- 로그인은 http(s) 주소에서만 동작합니다. `index.html`을 더블클릭(file://)해서 열면 로그인할 수 없어서 문제도 볼 수 없습니다. 로컬에서 확인하려면 `localhost` 서버로 여세요.
 
 ## 화면 테마 (기본 / 엑셀)
 - 오른쪽 위 **엑셀** 버튼을 누르면 엑셀 통합 문서처럼 보이는 화면으로 바뀝니다(리본·수식 입력줄·눈금선·행/열 머리글·시트 탭). 다시 누르면(**기본**) 원래 화면으로 돌아옵니다.
@@ -33,15 +67,10 @@
 
 ## git 배포
 이 `quiz` 폴더 자체가 git 저장소 루트입니다. 폴더 안 `.gitignore`가 아래를 제외합니다.
+- 퀴즈 문제: `data/src/`, `data/questions.js`
 - 비밀값·인증 파일: `.env*`, 서비스 계정 키(`serviceAccount*.json`, `*-adminsdk-*.json`), `.firebase/`, `.firebaserc`, `*.pem`, `*.key`
+- 의존성: `node_modules/`
 - 사용자 데이터 백업·내보내기: `progress*.json`, `user-data*/`, `*.backup`, `*.bak`
 - 강의 교안 원본(`교안/`), `*.zip`, 로그, 로컬 도구 설정(`.claude/`, `.vscode/`, `.idea/`), OS 파일
 
-`js/firebase-config.js`(공개용 식별자)와 `firestore.rules`는 커밋 대상입니다. 푸시 전 `git status`로 올라가는 파일을 한 번 확인하세요.
-
-```powershell
-git add .
-git status
-git commit -m "Add Google login and per-account progress"
-git push
-```
+`js/firebase-config.js`(공개용 식별자), `firestore.rules`, `admin/`의 스크립트와 `package*.json`은 커밋 대상입니다. 푸시 전 `git status`로 올라가는 파일을 한 번 확인하세요.

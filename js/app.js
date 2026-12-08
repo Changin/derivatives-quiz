@@ -1,4 +1,4 @@
-/* 파생상품투자권유자문인력 랜덤 퀴즈 — 서버 없이 file:// 로 동작 */
+/* 파생상품투자권유자문인력 랜덤 퀴즈 — 문제는 승인된 계정으로 로그인했을 때만 Firestore에서 불러옴 (cloud.js) */
 (function () {
   'use strict';
 
@@ -19,12 +19,21 @@
   ];
 
   /* ---------- 데이터 ---------- */
-  var BANK = (window.QUESTION_BANK || []).filter(function (q) {
-    return q && q.id && SUBJECTS[q.subject] && Array.isArray(q.choices) && q.choices.length === 4 &&
-      q.answer >= 1 && q.answer <= 4 && q.question;
-  });
+  // 문제는 승인된 계정으로 로그인한 뒤 cloud.js가 Firestore에서 받아 setBank()로 넣어 준다 (게스트는 빈 상태)
+  var BANK = [];
   var BY_ID = {};
-  BANK.forEach(function (q) { BY_ID[q.id] = q; });
+  function setBank(list) {
+    BANK = (list || []).filter(function (q) {
+      return q && q.id && SUBJECTS[q.subject] && Array.isArray(q.choices) && q.choices.length === 4 &&
+        q.answer >= 1 && q.answer <= 4 && q.question;
+    });
+    BY_ID = {};
+    BANK.forEach(function (q) { BY_ID[q.id] = q; });
+  }
+
+  // 접근 상태: init(확인 중) | unavailable | guest | loading | pending(승인 대기) | error | ready
+  var gate = window.Cloud ? 'init' : 'unavailable';
+  var gateInfo = {};
 
   /* ---------- 저장소 (실패해도 동작) ---------- */
   // 로그인하지 않으면 메모리에서만 유지(저장 X), 로그인하면 계정별로 Firestore에 저장(cloud.js)
@@ -50,6 +59,7 @@
     btnHome: $('btnHome'), dday: $('dday'), sessionStat: $('sessionStat'),
     progressWrap: $('progressWrap'), progressBar: $('progressBar'),
     subjectList: $('subjectList'), modeList: $('modeList'), btnSelectAll: $('btnSelectAll'), btnReset: $('btnReset'),
+    subjectBlock: $('subjectBlock'), modeBlock: $('modeBlock'),
     qSubject: $('qSubject'), qArea: $('qArea'), qLevel: $('qLevel'), qNo: $('qNo'), qText: $('qText'), qBox: $('qBox'),
     choices: $('choices'), result: $('result'), resultHead: $('resultHead'), explain: $('explain'), ref: $('ref'),
     doneTitle: $('doneTitle'), doneScore: $('doneScore'), doneSubjects: $('doneSubjects'),
@@ -113,6 +123,24 @@
     el.sessionStat.hidden = true;
     el.progressWrap.hidden = true;
     el.btnStar.hidden = true;
+
+    // 승인된 계정으로 문제를 받기 전에는 출제범위·풀이 방식을 숨기고, 하단 버튼을 로그인/다시 확인 용도로 쓴다
+    var open = gate === 'ready';
+    el.subjectBlock.hidden = !open;
+    el.modeBlock.hidden = !open;
+    el.btnReset.hidden = !open;
+    if (!open) {
+      el.subjectList.textContent = '';
+      el.modeList.textContent = '';
+      el.btnSecondary.hidden = true;
+      var label = {
+        init: '로그인 상태 확인 중…', loading: '문제 불러오는 중…', guest: 'Google로 로그인',
+        pending: '승인 여부 다시 확인', error: '다시 시도', unavailable: '로그인을 사용할 수 없어요'
+      };
+      el.btnPrimary.textContent = label[gate] || '';
+      el.btnPrimary.disabled = !(gate === 'guest' || gate === 'pending' || gate === 'error');
+      return;
+    }
 
     // 과목
     el.subjectList.textContent = '';
@@ -188,6 +216,7 @@
 
   /* ---------- 문제 화면 ---------- */
   function startQuiz(fresh) {
+    if (gate !== 'ready' || !BANK.length) { renderHome(); return; }
     var d = store.deck;
     if (fresh || !d || d.key !== selKey() || d.pos >= d.ids.length) newDeck();
     if (!store.deck.ids.length) { toast('해당하는 문제가 없어요'); renderHome(); return; }
@@ -354,6 +383,11 @@
   }
 
   el.btnPrimary.addEventListener('click', function () {
+    if (view === 'home' && gate !== 'ready') {
+      if (gate === 'guest') login();
+      else if (gate === 'pending' || gate === 'error') window.Cloud.retry();
+      return;
+    }
     if (view === 'home') startQuiz(false);
     else if (view === 'quiz') { if (checked) nextQuestion(); else check(); }
     else if (view === 'done') {
@@ -362,6 +396,7 @@
     }
   });
   el.btnSecondary.addEventListener('click', function () {
+    if (view === 'home' && gate !== 'ready') return;
     if (view === 'home') startQuiz(true);
     else renderHome();
   });
@@ -400,51 +435,67 @@
 
   /* ---------- 계정 ---------- */
   var acc = { block: $('accountBlock'), title: $('accountTitle'), desc: $('accountDesc'), btn: $('btnLogin'), btnText: $('btnLoginText') };
-  var lastUid = null;
 
-  function renderAccount(user, err) {
-    if (!window.Cloud || !window.Cloud.available) { acc.block.hidden = true; return; }
+  function renderAccount() {
+    var user = gateInfo.user || null;
     acc.block.hidden = false;
+    acc.btn.hidden = gate === 'init' || gate === 'unavailable';
     acc.btn.disabled = false;
-    if (user) {
-      acc.title.textContent = (user.displayName || '로그인됨') + ' 님';
-      acc.desc.textContent = err
+    acc.btnText.textContent = user ? '로그아웃' : 'Google로 로그인';
+    acc.title.textContent = user ? (user.displayName || '로그인됨') + ' 님' : '로그인이 필요해요';
+    var msg = {
+      init: '로그인 상태를 확인하고 있어요.',
+      unavailable: window.location.protocol === 'file:'
+        ? '파일로 직접 열면 로그인할 수 없어요. 배포된 주소(https)로 접속해 주세요.'
+        : '로그인 기능을 불러오지 못했어요. 네트워크를 확인하고 새로고침해 주세요.',
+      guest: '문제는 승인된 Google 계정으로 로그인해야 볼 수 있어요.',
+      loading: '승인 여부를 확인하고 문제를 불러오고 있어요.',
+      pending: '아직 승인되지 않은 계정이에요' + (user && user.email ? ' (' + user.email + ')' : '') + '. 관리자에게 이 이메일의 승인을 요청한 뒤 다시 확인해 주세요.',
+      error: '문제를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.',
+      ready: gateInfo.progressError
         ? '기록을 불러오지 못해 저장을 멈췄어요. 새로고침 후 다시 시도해 주세요.'
-        : '푼 기록·오답·별표가 내 계정에 자동 저장돼요.';
-      acc.btnText.textContent = '로그아웃';
-    } else {
-      acc.title.textContent = '로그인하지 않았어요';
-      acc.desc.textContent = '로그인하면 푼 기록·오답·별표가 내 계정에 저장돼요. 로그인하지 않으면 아무것도 저장되지 않아요.';
-      acc.btnText.textContent = 'Google로 로그인';
-    }
+        : '푼 기록·오답·별표가 내 계정에 자동 저장돼요.'
+    };
+    acc.desc.textContent = msg[gate] || '';
+  }
+
+  function login() {
+    var C = window.Cloud;
+    if (!C || !C.available) return;
+    acc.btn.disabled = true;
+    C.login().catch(function (e) {
+      acc.btn.disabled = false;
+      if (e && e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') {
+        toast(e.code === 'auth/unauthorized-domain' ? '이 주소는 로그인 허용 도메인이 아니에요' : '로그인하지 못했어요');
+      }
+    });
   }
 
   acc.btn.addEventListener('click', function () {
     var C = window.Cloud;
-    if (C.user()) {
-      C.logout();
-    } else {
-      acc.btn.disabled = true;
-      C.login().catch(function (e) {
-        acc.btn.disabled = false;
-        if (e && e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') {
-          toast(e.code === 'auth/unauthorized-domain' ? '이 주소는 로그인 허용 도메인이 아니에요' : '로그인하지 못했어요');
-        }
-      });
-    }
+    if (C && C.user()) C.logout();
+    else login();
   });
 
   if (window.Cloud) {
-    window.Cloud.onChange(function (user, err, data) {
-      var uid = user ? user.uid : null;
-      if (uid !== lastUid || data !== undefined) {
-        // 계정이 바뀌면 이전 계정(또는 게스트) 상태는 메모리에서 비우고 해당 계정 기록으로 교체
-        store = normalize(user && data ? data : null);
-        lastUid = uid;
-        cur = null;
-        renderHome();
+    window.Cloud.onChange(function (info) {
+      var prev = gate;
+      gate = info.state;
+      gateInfo = info;
+      if (gate === 'ready') {
+        // 승인된 계정: 받은 문제와 그 계정의 기록으로 교체
+        setBank(info.bank);
+        store = normalize(info.progress || null);
+      } else {
+        // 그 밖의 상태: 메모리에 있던 문제·기록을 모두 비움 (로그아웃·승인 취소 시 화면에 남지 않게)
+        setBank([]);
+        store = normalize(null);
       }
-      renderAccount(user, err);
+      cur = null;
+      renderHome();
+      renderAccount();
+      updateFormula();
+      if (gate === 'pending' && prev === 'loading' && info.user) toast('아직 승인되지 않은 계정이에요');
     });
   }
 
@@ -494,9 +545,6 @@
   /* ---------- 시작 ---------- */
   applySkin();
   renderDday();
-  if (!BANK.length) {
-    el.subjectList.textContent = '문제 데이터(data/questions.js)를 불러오지 못했어요.';
-  }
   renderHome();
-  renderAccount(null, null);
+  renderAccount();
 })();
