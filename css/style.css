@@ -99,6 +99,13 @@ kbd {
 }
 .topbar-stat { flex: none; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .topbar-stat b { color: var(--text); }
+.skin-btn {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px;
+  border: 1.5px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text-2);
+  font-size: 13px; font-weight: 600;
+}
+.skin-btn:hover { border-color: var(--line-strong); color: var(--text); }
+.skin-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon-btn {
   flex: none; display: inline-grid; place-items: center;
   width: 40px; height: 40px; margin-left: -8px;
@@ -282,3 +289,106 @@ kbd {
 }
 .btn-google:disabled { opacity: .6; cursor: not-allowed; }
 .btn-google:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* ====================================================================
+   엑셀 테마 — <html data-skin="excel"> 일 때만 적용 (다크 모드보다 우선)
+   ==================================================================== */
+.xl-chrome, .xl-rows, .xl-tabs { display: none; }
+
+:root[data-skin="excel"] {
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f3f2f1;
+  --line: #d4d4d4; --line-strong: #bdbdbd; --grid: #e1e1e1;
+  --text: #000000; --text-2: #262626; --text-3: #6b6b6b;
+  --brand: #217346; --brand-ink: #ffffff;
+  --accent: #107c41; --accent-soft: #e3f1e8;
+  --ok: #006100; --ok-soft: #c6efce;
+  --bad: #9c0006; --bad-soft: #ffc7ce;
+  --star: #bf8f00; --shadow: none;
+  --radius: 0; --radius-sm: 0;
+  --xl-gutter: 34px; --xl-col: 72px; --xl-row: 22px;
+  --font: "맑은 고딕", "Malgun Gothic", Calibri, "Segoe UI", "Apple SD Gothic Neo", sans-serif;
+  color-scheme: light;
+}
+[data-skin="excel"] body { font-size: 14.5px; background: #f3f2f1; }
+[data-skin="excel"] .app { max-width: none; background: #fff; }
+
+/* 제목 표시줄 */
+[data-skin="excel"] .topbar { height: 40px; background: #217346; border-bottom: 0; padding: 0 10px 0 14px; }
+[data-skin="excel"] .brand, [data-skin="excel"] .topbar-stat, [data-skin="excel"] .topbar-stat b { color: #fff; }
+[data-skin="excel"] .brand::after { content: ".xlsx - Excel"; font-weight: 400; opacity: .85; }
+[data-skin="excel"] .dday { background: rgba(255,255,255,.18); color: #fff; border-radius: 2px; font-weight: 600; }
+[data-skin="excel"] .topbar .icon-btn { color: #fff; width: 32px; height: 32px; border-radius: 2px; }
+[data-skin="excel"] .topbar .icon-btn:hover { background: rgba(255,255,255,.16); color: #fff; }
+[data-skin="excel"] .skin-btn { height: 28px; border-radius: 2px; border-color: rgba(255,255,255,.55); background: transparent; color: #fff; }
+[data-skin="excel"] .skin-btn:hover { background: rgba(255,255,255,.16); border-color: #fff; color: #fff; }
+[data-skin="excel"] .skin-btn:focus-visible { outline-color: #fff; }
+[data-skin="excel"] .progress { top: 40px; height: 2px; background: transparent; }
+
+/* 리본 · 수식 입력줄 · 열 머리글 */
+[data-skin="excel"] .xl-chrome { display: block; font-size: 12.5px; color: #262626; user-select: none; }
+.xl-ribbon { display: flex; gap: 2px; padding: 0 8px; background: #217346; overflow: hidden; white-space: nowrap; }
+.xl-ribbon span { padding: 5px 10px 6px; color: #fff; opacity: .9; }
+.xl-ribbon span.on { background: #f3f2f1; color: #217346; opacity: 1; font-weight: 600; }
+.xl-fbar { display: flex; align-items: stretch; height: 26px; background: #fff; border-bottom: 1px solid var(--line); }
+.xl-name { flex: none; width: 82px; padding: 0 8px; line-height: 25px; border-right: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.xl-fx { flex: none; width: 34px; text-align: center; line-height: 25px; color: #6b6b6b; font-style: italic; font-family: Cambria, "Times New Roman", serif; border-right: 1px solid var(--line); }
+.xl-formula { flex: 1; min-width: 0; padding: 0 8px; line-height: 25px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xl-cols { display: flex; height: var(--xl-row); background: #f3f2f1; border-bottom: 1px solid var(--line); overflow: hidden; white-space: nowrap; }
+.xl-cols span { flex: none; width: var(--xl-col); line-height: calc(var(--xl-row) - 1px); text-align: center; color: #444; border-right: 1px solid var(--line); }
+.xl-cols span:first-child { width: var(--xl-gutter); }
+
+/* 시트(눈금선 + 행 번호) */
+[data-skin="excel"] .sheet {
+  position: relative; overflow: hidden; padding-left: var(--xl-gutter);
+  min-height: calc(100vh - 140px); min-height: calc(100dvh - 140px);
+  background-color: #fff;
+  background-image:
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: var(--xl-col) var(--xl-row);
+  background-position: calc(var(--xl-gutter) - 1px) 0;
+}
+[data-skin="excel"] .xl-rows {
+  display: block; position: absolute; left: 0; top: 0; bottom: 0; width: var(--xl-gutter);
+  overflow: hidden; background: #f3f2f1; border-right: 1px solid var(--line);
+  font-size: 11px; color: #444; text-align: center; user-select: none;
+}
+.xl-rows span { display: block; height: var(--xl-row); line-height: var(--xl-row); border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+[data-skin="excel"] .view { max-width: 760px; padding: 22px 16px 22px 18px; }
+
+/* 셀 느낌으로 각지게 */
+[data-skin="excel"] .block, [data-skin="excel"] .qcard { border-color: var(--line-strong); }
+[data-skin="excel"] .block h2 { font-size: 14px; }
+[data-skin="excel"] .chip, [data-skin="excel"] .meter, [data-skin="excel"] .meter > i,
+[data-skin="excel"] .check, [data-skin="excel"] .choice .num, [data-skin="excel"] .result-head .badge,
+[data-skin="excel"] .done-emoji, [data-skin="excel"] .done-subjects div, [data-skin="excel"] .qbox,
+[data-skin="excel"] kbd, [data-skin="excel"] .toast, [data-skin="excel"] .btn-google { border-radius: 0; }
+[data-skin="excel"] .btn, [data-skin="excel"] .actionbar .icon-btn { border-radius: 2px; }
+[data-skin="excel"] .qtext { font-size: 16px; }
+[data-skin="excel"] .choice { font-size: 14.5px; min-height: 44px; padding: 10px; border-width: 1px; }
+[data-skin="excel"] .choice.selected { box-shadow: inset 0 0 0 1px var(--accent); }
+[data-skin="excel"] .choice.correct .num { background: #c6efce; border-color: var(--ok); color: var(--ok); }
+[data-skin="excel"] .choice.wrong .num { background: #ffc7ce; border-color: var(--bad); color: var(--bad); }
+[data-skin="excel"] .subject, [data-skin="excel"] .mode { border-width: 1px; }
+
+/* 하단: 시트 탭 + 버튼 */
+[data-skin="excel"] .actionbar { max-width: none; background: #f3f2f1; border-top: 1px solid var(--line); padding-left: 12px; padding-right: 12px; }
+[data-skin="excel"] .actionbar::before { display: none; }
+[data-skin="excel"] .actionbar .btn, [data-skin="excel"] .actionbar .icon-btn { height: 40px; }
+[data-skin="excel"] .actionbar .icon-btn { width: 40px; }
+[data-skin="excel"] .btn { flex: 0 1 220px; font-size: 14.5px; font-weight: 600; }
+[data-skin="excel"] .xl-tabs { display: flex; order: -2; flex: 1; min-width: 0; align-items: stretch; height: 40px; margin-right: 8px; overflow: hidden; font-size: 13px; user-select: none; }
+.xl-tabs span { display: flex; align-items: center; padding: 0 14px; color: #444; border-right: 1px solid var(--line); white-space: nowrap; }
+.xl-tabs span.on { background: #fff; color: #217346; font-weight: 700; box-shadow: inset 0 -3px 0 #217346; }
+[data-skin="excel"] .actionbar .icon-btn.star { order: -1; }
+
+@media (max-width: 520px) {
+  .xl-ribbon span:nth-child(n+6) { display: none; }
+  [data-skin="excel"] .xl-tabs span:not(.on) { display: none; }
+  [data-skin="excel"] .btn { flex: 1 1 auto; }
+  [data-skin="excel"] .brand::after { content: ".xlsx"; }
+}
+@media (min-width: 760px) {
+  [data-skin="excel"] .view { padding: 22px 16px 22px 18px; }
+  [data-skin="excel"] .topbar { padding: 0 10px 0 14px; }
+}

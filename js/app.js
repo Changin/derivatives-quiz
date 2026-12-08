@@ -448,7 +448,51 @@
     });
   }
 
+  /* ---------- 화면 테마(기본 / 엑셀) ---------- */
+  // 학습 기록과 무관한 화면 설정이라 이 값만 브라우저(localStorage)에 남긴다
+  var SKIN_KEY = 'dqz.skin';
+  var skinEl = { btn: $('btnSkin'), text: $('btnSkinText'), rows: $('xlRows'), name: $('xlName'), formula: $('xlFormula') };
+  var themeMeta = document.querySelector('meta[name="theme-color"]');
+  var baseTitle = document.title;
+  var baseColor = themeMeta ? themeMeta.getAttribute('content') : '';
+  var skin = document.documentElement.getAttribute('data-skin') === 'excel' ? 'excel' : 'default';
+
+  function buildRows() {
+    if (skinEl.rows.firstChild) return;
+    var f = document.createDocumentFragment();
+    for (var i = 1; i <= 500; i++) f.appendChild(make('span', null, String(i)));
+    skinEl.rows.appendChild(f);
+  }
+  function updateFormula() {
+    if (skin !== 'excel') return;
+    var q = view === 'quiz' && cur;
+    skinEl.name.textContent = q ? 'B' + (picked ? picked + 1 : 1) : 'A1';
+    skinEl.formula.textContent = q ? cur.question : '파생상품 자문인력 퀴즈';
+  }
+  function applySkin() {
+    var on = skin === 'excel';
+    if (on) { document.documentElement.setAttribute('data-skin', 'excel'); buildRows(); }
+    else document.documentElement.removeAttribute('data-skin');
+    skinEl.btn.setAttribute('aria-pressed', String(on));
+    skinEl.btn.title = on ? '기본 화면으로 보기' : '엑셀 화면으로 보기';
+    skinEl.text.textContent = on ? '기본' : '엑셀';
+    document.title = on ? '파생상품 자문인력.xlsx - Excel' : baseTitle;
+    if (themeMeta) themeMeta.setAttribute('content', on ? '#217346' : baseColor);
+    updateFormula();
+  }
+  skinEl.btn.addEventListener('click', function () {
+    skin = skin === 'excel' ? 'default' : 'excel';
+    try { localStorage.setItem(SKIN_KEY, skin); } catch (e) { /* 저장 못 해도 이번 화면에는 적용 */ }
+    applySkin();
+  });
+  // 문제·선택이 바뀔 때 수식 입력줄도 따라가게
+  [el.choices, el.home, el.btnPrimary, el.btnSecondary, el.btnHome].forEach(function (x) {
+    x.addEventListener('click', function () { setTimeout(updateFormula, 0); });
+  });
+  document.addEventListener('keydown', function () { setTimeout(updateFormula, 0); });
+
   /* ---------- 시작 ---------- */
+  applySkin();
   renderDday();
   if (!BANK.length) {
     el.subjectList.textContent = '문제 데이터(data/questions.js)를 불러오지 못했어요.';
