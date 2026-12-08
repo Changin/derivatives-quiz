@@ -47,6 +47,7 @@ node quiz-admin.mjs list                       # 승인 명단
 - Firebase 콘솔에서 직접 승인해도 됩니다. `allowedUsers` 컬렉션에 문서 ID를 **소문자 이메일**로 해서 문서를 추가하면 됩니다. 필드는 아무거나 상관없습니다.
 - PowerShell에서 `npm`이 실행 정책 오류로 막히면 `npm.cmd`로 실행하세요.
 - 회사망처럼 인증서를 검사하는 네트워크에서 `SELF_SIGNED_CERT_IN_CHAIN` 오류가 나면 `$env:NODE_OPTIONS='--use-system-ca'`를 먼저 실행하세요.
+- 관리자 도구는 Firestore와 HTTP/1.1(REST)로 통신합니다. 기본 방식(gRPC)은 HTTP/2가 필요한데, HTTP/2를 막는 보안 장비가 있으면 `14 UNAVAILABLE ... Protocol error`로 실패하기 때문입니다.
 
 ## 문제 수정·추가
 1. `data/src/` 아래 JSON 파일을 고칩니다. 새 파일을 추가해도 됩니다. 파일 이름은 영문·숫자·`-`·`_`만 쓸 수 있고, 파일 하나가 Firestore 문서 하나가 됩니다(파일당 900KB 이하).

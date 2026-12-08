@@ -91,9 +91,14 @@ async function connect(keyPath) {
   } catch (e) {
     fail('firebase-admin 이 설치되지 않았어요. admin 폴더에서 npm install 을 먼저 실행하세요.');
   }
-  app.initializeApp({ credential: app.cert(key), projectId: key.project_id });
+  // cert(key)로 넘기면 내부 라이브러리가 "`credentials` option is deprecated" 경고를 띄우므로,
+  // 같은 키 파일을 기본 인증 경로(GOOGLE_APPLICATION_CREDENTIALS)로 읽게 한다
+  process.env.GOOGLE_APPLICATION_CREDENTIALS = keyPath;
+  const fbApp = app.initializeApp({ credential: app.applicationDefault(), projectId: key.project_id });
   console.log(`프로젝트: ${key.project_id}`);
-  return fs.getFirestore();
+  // 기본 통신(gRPC)은 HTTP/2가 필요해서, HTTP/2를 막는 보안 장비(회사망 TLS 검사 등)가 있으면
+  // "14 UNAVAILABLE ... Protocol error"로 실패한다. 이 도구는 실시간 구독을 쓰지 않으므로 REST(HTTP/1.1)로 통신한다.
+  return fs.initializeFirestore(fbApp, { preferRest: true });
 }
 
 function normEmails(list) {
@@ -167,4 +172,13 @@ async function main() {
   }
 }
 
-main().catch((e) => fail(e && e.message ? e.message : String(e)));
+main().catch((e) => {
+  const msg = e && e.message ? e.message : String(e);
+  if (/SELF_SIGNED_CERT|UNABLE_TO_GET_ISSUER_CERT|self-signed certificate/i.test(msg)) {
+    fail(msg + "\n→ 회사망 인증서 검사 때문일 수 있어요. PowerShell에서 $env:NODE_OPTIONS='--use-system-ca' 를 먼저 실행하세요.");
+  }
+  if (/invalid_grant|account not found|Invalid JWT|invalid authentication credentials/i.test(msg)) {
+    fail(msg + '\n→ 서비스 계정 키가 잘못됐거나 삭제된 키예요. Firebase 콘솔에서 새 키를 받아 주세요.');
+  }
+  fail(msg);
+});
