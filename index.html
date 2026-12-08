@@ -7,6 +7,7 @@
   <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
   <title>파생상품 자문인력 퀴즈</title>
   <link rel="stylesheet" href="css/style.css">
+  <script>try { if (localStorage.getItem('dqz.skin') === 'excel') document.documentElement.setAttribute('data-skin', 'excel'); } catch (e) {}</script>
 </head>
 <body>
   <div class="app">
@@ -20,8 +21,22 @@
         <span class="dday" id="dday"></span>
       </div>
       <div class="topbar-stat" id="sessionStat" hidden></div>
+      <button class="skin-btn" id="btnSkin" type="button" aria-pressed="false" title="엑셀 화면으로 보기">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <span id="btnSkinText">엑셀</span>
+      </button>
     </header>
     <div class="progress" id="progressWrap" hidden><div class="progress-bar" id="progressBar"></div></div>
+
+    <!-- ===== 엑셀 테마 장식(리본·수식 입력줄·열 머리글) ===== -->
+    <div class="xl-chrome" aria-hidden="true">
+      <div class="xl-ribbon"><span>파일</span><span class="on">홈</span><span>삽입</span><span>페이지 레이아웃</span><span>수식</span><span>데이터</span><span>검토</span><span>보기</span></div>
+      <div class="xl-fbar"><span class="xl-name" id="xlName">A1</span><span class="xl-fx">fx</span><span class="xl-formula" id="xlFormula"></span></div>
+      <div class="xl-cols"><span></span><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span><span>I</span><span>J</span><span>K</span><span>L</span><span>M</span><span>N</span><span>O</span><span>P</span><span>Q</span><span>R</span><span>S</span><span>T</span><span>U</span><span>V</span><span>W</span><span>X</span><span>Y</span><span>Z</span></div>
+    </div>
+
+    <div class="sheet">
+    <div class="xl-rows" id="xlRows" aria-hidden="true"></div>
 
     <!-- ===== 시작 화면 ===== -->
     <main class="view" id="viewHome">
@@ -95,6 +110,8 @@
       </section>
     </main>
 
+    </div><!-- /.sheet -->
+
     <!-- ===== 하단 고정 버튼 ===== -->
     <footer class="actionbar">
       <button class="icon-btn star" id="btnStar" type="button" aria-label="별표" aria-pressed="false" hidden>
@@ -102,6 +119,7 @@
       </button>
       <button class="btn secondary" id="btnSecondary" type="button" hidden></button>
       <button class="btn primary" id="btnPrimary" type="button"></button>
+      <div class="xl-tabs" aria-hidden="true"><span class="on">Sheet1</span><span>Sheet2</span><span>+</span></div>
     </footer>
   </div>
 
