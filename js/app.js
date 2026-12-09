@@ -17,6 +17,14 @@
     { id: 'wrong', label: '틀린 문제', desc: '마지막에 틀린 문제' },
     { id: 'starred', label: '별표 문제', desc: '★ 표시한 문제' }
   ];
+  // 문제 출처: source 필드(예제·확인문제)가 있으면 교안 문제, 없으면 자체 제작 문제
+  var ORIGINS = [
+    { id: 'textbook', label: '교안 문제', desc: '교안 예제·확인문제' },
+    { id: 'custom', label: '자체 제작', desc: '직접 만든 문제' },
+    { id: 'all', label: '둘 다', desc: '교안 + 자체 제작' }
+  ];
+  function originOf(q) { return q.source ? 'textbook' : 'custom'; }
+  function originOk(q, origin) { return origin === 'all' || originOf(q) === origin; }
 
   /* ---------- 데이터 ---------- */
   // 문제는 승인된 계정으로 로그인한 뒤 cloud.js가 Firestore에서 받아 setBank()로 넣어 준다 (게스트는 빈 상태)
@@ -43,6 +51,7 @@
     s = s && typeof s === 'object' ? s : {};
     s.sel = Array.isArray(s.sel) && s.sel.length ? s.sel : [1, 2, 3, 4];
     s.mode = s.mode || 'all';
+    s.origin = s.origin === 'textbook' || s.origin === 'custom' ? s.origin : 'all';
     s.hist = s.hist || {};
     s.star = s.star || {};
     s.deck = s.deck || null;
@@ -59,7 +68,7 @@
     btnHome: $('btnHome'), dday: $('dday'), sessionStat: $('sessionStat'),
     progressWrap: $('progressWrap'), progressBar: $('progressBar'),
     subjectList: $('subjectList'), modeList: $('modeList'), btnSelectAll: $('btnSelectAll'), btnReset: $('btnReset'),
-    subjectBlock: $('subjectBlock'), modeBlock: $('modeBlock'),
+    subjectBlock: $('subjectBlock'), modeBlock: $('modeBlock'), originBlock: $('originBlock'), originList: $('originList'),
     qSubject: $('qSubject'), qArea: $('qArea'), qLevel: $('qLevel'), qNo: $('qNo'), qText: $('qText'), qBox: $('qBox'),
     choices: $('choices'), result: $('result'), resultHead: $('resultHead'), explain: $('explain'), ref: $('ref'),
     doneTitle: $('doneTitle'), doneScore: $('doneScore'), doneSubjects: $('doneSubjects'),
@@ -93,11 +102,16 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.toast.hidden = true; }, 2200);
   }
-  function selKey() { return store.sel.slice().sort().join(',') + '|' + store.mode; }
+  // 출처가 '둘 다'면 예전 형식(과목|방식)을 그대로 써서, 기존에 풀던 덱도 이어 풀 수 있게 한다
+  function selKey() {
+    return store.sel.slice().sort().join(',') + '|' + store.mode + (store.origin !== 'all' ? '|' + store.origin : '');
+  }
 
-  function pool(mode, sel) {
+  function pool(mode, sel, origin) {
+    origin = origin || store.origin;
     return BANK.filter(function (q) {
       if (sel.indexOf(q.subject) < 0) return false;
+      if (!originOk(q, origin)) return false;
       var h = store.hist[q.id];
       if (mode === 'unseen') return !h;
       if (mode === 'wrong') return h && h.last === 0;
@@ -127,10 +141,12 @@
     // 승인된 계정으로 문제를 받기 전에는 출제범위·풀이 방식을 숨기고, 하단 버튼을 로그인/다시 확인 용도로 쓴다
     var open = gate === 'ready';
     el.subjectBlock.hidden = !open;
+    el.originBlock.hidden = !open;
     el.modeBlock.hidden = !open;
     el.btnReset.hidden = !open;
     if (!open) {
       el.subjectList.textContent = '';
+      el.originList.textContent = '';
       el.modeList.textContent = '';
       el.btnSecondary.hidden = true;
       var label = {
@@ -145,7 +161,7 @@
     // 과목
     el.subjectList.textContent = '';
     [1, 2, 3, 4].forEach(function (s) {
-      var qs = BANK.filter(function (q) { return q.subject === s; });
+      var qs = BANK.filter(function (q) { return q.subject === s && originOk(q, store.origin); });
       var seen = 0, n = 0, c = 0;
       qs.forEach(function (q) {
         var h = store.hist[q.id];
@@ -180,6 +196,21 @@
       el.subjectList.appendChild(b);
     });
     el.btnSelectAll.textContent = store.sel.length === 4 ? '전체 해제' : '전체 선택';
+
+    // 문제 출처 (선택한 과목 기준 문항 수)
+    el.originList.textContent = '';
+    ORIGINS.forEach(function (o) {
+      var cnt = pool('all', store.sel, o.id).length;
+      var b = make('button', 'mode');
+      b.type = 'button';
+      b.dataset.origin = o.id;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', store.origin === o.id ? 'true' : 'false');
+      b.appendChild(make('b', null, o.label));
+      b.appendChild(make('span', null, cnt + '문항 · ' + o.desc));
+      b.addEventListener('click', function () { store.origin = o.id; save(); renderHome(); });
+      el.originList.appendChild(b);
+    });
 
     // 풀이 방식
     el.modeList.textContent = '';

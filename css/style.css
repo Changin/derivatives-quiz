@@ -159,6 +159,7 @@ kbd {
 .mode span { font-size: 12.5px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .mode[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .mode[aria-checked="true"] span { color: var(--accent); }
+.origin-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mode:disabled { opacity: .45; cursor: not-allowed; }
 
 .info-list { margin: 10px 0 4px; padding-left: 18px; font-size: 13px; color: var(--text-2); line-height: 1.7; }
