@@ -134,20 +134,55 @@ kbd {
   border: 1.5px solid var(--line); background: var(--surface);
   transition: border-color .15s, background .15s;
 }
-.subject[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.subject[aria-checked="true"], .subject[aria-checked="mixed"] { border-color: var(--accent); background: var(--accent-soft); }
 .check {
   grid-row: span 3; width: 22px; height: 22px; margin-top: 1px; border-radius: 6px;
   border: 2px solid var(--line-strong); display: grid; place-items: center; background: var(--surface);
 }
-.subject[aria-checked="true"] .check { background: var(--accent); border-color: var(--accent); }
-.check svg { opacity: 0; color: #fff; }
-.subject[aria-checked="true"] .check svg { opacity: 1; }
+.subject[aria-checked="true"] .check, .subject[aria-checked="mixed"] .check { background: var(--accent); border-color: var(--accent); }
+.check svg, .mini-check svg { display: none; color: #fff; }
+.subject[aria-checked="true"] .check .tick, .subject[aria-checked="mixed"] .check .dash,
+[aria-checked="true"] > .mini-check .tick, [aria-checked="mixed"] > .mini-check .dash { display: block; }
 .subject-name { font-weight: 700; font-size: 15px; line-height: 1.4; }
 .subject-name small { font-weight: 500; color: var(--text-2); font-size: 13px; }
 .subject-areas { font-size: 12.5px; color: var(--text-3); line-height: 1.45; }
 .subject-stat { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-2); margin-top: 6px; font-variant-numeric: tabular-nums; }
 .meter { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .meter > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+
+/* 단원·섹션 선택 */
+.subject-item { display: grid; }
+.sec-toggle {
+  justify-self: start; display: inline-flex; align-items: center; gap: 6px;
+  margin: 4px 0 0 36px; padding: 4px 2px; border: 0; background: none;
+  font-size: 13px; font-weight: 600; color: var(--accent);
+}
+.sec-toggle .sec-sum { font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sec-toggle .caret { display: inline-grid; transition: transform .15s; }
+.sec-toggle[aria-expanded="true"] .caret { transform: rotate(180deg); }
+.sec-toggle:focus-visible, .unit-btn:focus-visible, .sec-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sec-panel {
+  display: grid; gap: 10px; margin: 4px 0 6px; padding: 10px 10px 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
+}
+.sec-hint { margin: 0; font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.unit-group { display: grid; gap: 1px; }
+.unit-btn, .sec-btn {
+  display: grid; grid-template-columns: 20px 1fr auto; gap: 8px; align-items: center;
+  width: 100%; min-height: 36px; padding: 6px 6px; border: 0; border-radius: 6px; background: none;
+  text-align: left; color: var(--text); line-height: 1.4;
+}
+.unit-btn:hover, .sec-btn:hover { background: var(--surface); }
+.unit-btn { font-size: 14px; font-weight: 700; }
+.sec-btn { padding-left: 28px; grid-template-columns: 18px 1fr auto; font-size: 13.5px; color: var(--text-2); }
+.sec-btn[aria-checked="true"] { color: var(--text); }
+.mini-check {
+  width: 18px; height: 18px; border-radius: 5px; border: 2px solid var(--line-strong);
+  display: grid; place-items: center; background: var(--surface);
+}
+.mini-check svg { width: 13px; height: 13px; }
+[aria-checked="true"] > .mini-check, [aria-checked="mixed"] > .mini-check { background: var(--accent); border-color: var(--accent); }
+.sec-cnt { font-size: 12px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
 .mode-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mode {
@@ -371,6 +406,8 @@ kbd {
 [data-skin="excel"] .choice.correct .num { background: #c6efce; border-color: var(--ok); color: var(--ok); }
 [data-skin="excel"] .choice.wrong .num { background: #ffc7ce; border-color: var(--bad); color: var(--bad); }
 [data-skin="excel"] .subject, [data-skin="excel"] .mode { border-width: 1px; }
+[data-skin="excel"] .mini-check, [data-skin="excel"] .unit-btn, [data-skin="excel"] .sec-btn { border-radius: 0; }
+[data-skin="excel"] .sec-panel { background: #fff; border-color: var(--line-strong); }
 
 /* 하단: 시트 탭 + 버튼 */
 [data-skin="excel"] .actionbar { max-width: none; background: #f3f2f1; border-top: 1px solid var(--line); padding-left: 12px; padding-right: 12px; }

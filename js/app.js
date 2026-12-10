@@ -26,6 +26,26 @@
   function originOf(q) { return q.source ? 'textbook' : 'custom'; }
   function originOk(q, origin) { return origin === 'all' || originOf(q) === origin; }
 
+  /* ---------- 단원·섹션 (js/taxonomy.js) ---------- */
+  // 문항의 sec 이 구조에 없으면(분류 전 데이터 등) 과목별 '미분류' 섹션으로 모은다
+  var SEC = {};          // 섹션 id → { id, name, subject, unit }
+  var UNITS = {};        // 과목 → [{ id, name, sections: [{ id, name }] }]
+  (window.TAXONOMY || []).forEach(function (s) {
+    UNITS[s.subject] = (s.units || []).map(function (u) {
+      var secs = (u.sections || []).map(function (x) {
+        SEC[x.id] = { id: x.id, name: x.name, subject: s.subject, unit: u.id };
+        return { id: x.id, name: x.name };
+      });
+      return { id: u.id, name: u.name, sections: secs };
+    });
+  });
+  function noSecId(subject) { return 'x-' + subject; }
+  function secOf(q) {
+    var s = SEC[q.sec];
+    return s && s.subject === q.subject ? q.sec : noSecId(q.subject);
+  }
+  function sectionOk(q) { return !store.off[secOf(q)]; }
+
   /* ---------- 데이터 ---------- */
   // 문제는 승인된 계정으로 로그인한 뒤 cloud.js가 Firestore에서 받아 setBank()로 넣어 준다 (게스트는 빈 상태)
   var BANK = [];
@@ -52,6 +72,12 @@
     s.sel = Array.isArray(s.sel) && s.sel.length ? s.sel : [1, 2, 3, 4];
     s.mode = s.mode || 'all';
     s.origin = s.origin === 'textbook' || s.origin === 'custom' ? s.origin : 'all';
+    // 제외한 섹션 { 섹션 id: 1 }. 기본은 전부 포함이라 예전 기록에는 없음
+    var off = {};
+    if (s.off && typeof s.off === 'object' && !Array.isArray(s.off)) {
+      Object.keys(s.off).forEach(function (k) { if (s.off[k]) off[k] = 1; });
+    }
+    s.off = off;
     s.hist = s.hist || {};
     s.star = s.star || {};
     s.deck = s.deck || null;
@@ -102,9 +128,18 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.toast.hidden = true; }, 2200);
   }
-  // 출처가 '둘 다'면 예전 형식(과목|방식)을 그대로 써서, 기존에 풀던 덱도 이어 풀 수 있게 한다
+  // 선택 과목 안에서 제외한 섹션 목록 (덱 키·저장용)
+  function offIn(sel) {
+    return Object.keys(store.off).filter(function (k) {
+      var subj = SEC[k] ? SEC[k].subject : +k.slice(2);
+      return sel.indexOf(subj) >= 0;
+    }).sort();
+  }
+  // 출처가 '둘 다'이고 제외한 섹션이 없으면 예전 형식(과목|방식)을 그대로 써서, 기존에 풀던 덱도 이어 풀 수 있게 한다
   function selKey() {
-    return store.sel.slice().sort().join(',') + '|' + store.mode + (store.origin !== 'all' ? '|' + store.origin : '');
+    var off = offIn(store.sel);
+    return store.sel.slice().sort().join(',') + '|' + store.mode + (store.origin !== 'all' ? '|' + store.origin : '') +
+      (off.length ? '|x:' + off.join(',') : '');
   }
 
   function pool(mode, sel, origin) {
@@ -112,6 +147,7 @@
     return BANK.filter(function (q) {
       if (sel.indexOf(q.subject) < 0) return false;
       if (!originOk(q, origin)) return false;
+      if (!sectionOk(q)) return false;
       var h = store.hist[q.id];
       if (mode === 'unseen') return !h;
       if (mode === 'wrong') return h && h.last === 0;
@@ -158,7 +194,8 @@
       return;
     }
 
-    // 과목
+    // 과목 (+ 단원·섹션 선택)
+    var stats = sectionStats();
     el.subjectList.textContent = '';
     [1, 2, 3, 4].forEach(function (s) {
       var qs = BANK.filter(function (q) { return q.subject === s && originOk(q, store.origin); });
@@ -167,13 +204,18 @@
         var h = store.hist[q.id];
         if (h) { seen++; n += h.n; c += h.c; }
       });
-      var on = store.sel.indexOf(s) >= 0;
+      var units = subjectUnits(s);
+      var allIds = sectionIds(units);
+      var inSel = store.sel.indexOf(s) >= 0;
+      var state = inSel ? checkState(allIds) : 'false';
+      var item = make('div', 'subject-item');
       var b = make('button', 'subject');
       b.type = 'button';
+      b.dataset.focus = 'subj-' + s;
       b.setAttribute('role', 'checkbox');
-      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.setAttribute('aria-checked', state);
       var chk = make('span', 'check');
-      chk.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      chk.innerHTML = CHECK_SVG;
       var name = make('span', 'subject-name', SUBJECTS[s].name + ' ');
       name.appendChild(make('small', null, SUBJECTS[s].title));
       var areas = make('span', 'subject-areas', SUBJECTS[s].areas);
@@ -186,16 +228,47 @@
       stat.appendChild(meter);
       stat.appendChild(make('span', null, n ? '정답률 ' + pct(c, n) + '%' : '정답률 -'));
       b.appendChild(chk); b.appendChild(name); b.appendChild(areas); b.appendChild(stat);
+      // 전부 선택 상태면 해제, 일부만 또는 해제 상태면 과목 전체 선택
       b.addEventListener('click', function () {
-        var i = store.sel.indexOf(s);
-        if (i >= 0) store.sel.splice(i, 1); else store.sel.push(s);
-        store.sel.sort();
+        setSubject(s, state !== 'true');
+        clearOff(allIds);
         save();
+        focusKey = 'subj-' + s;
         renderHome();
       });
-      el.subjectList.appendChild(b);
+      item.appendChild(b);
+
+      // 섹션 정보가 있는 과목만 단원·섹션 선택을 보여 준다 (분류 전 데이터면 숨김)
+      if (units.some(function (u) { return u.id !== noSecId(s); })) {
+        var onCnt = inSel ? allIds.filter(function (k) { return !store.off[k]; }).length : 0;
+        var tg = make('button', 'sec-toggle');
+        tg.type = 'button';
+        tg.dataset.focus = 'tg-' + s;
+        tg.setAttribute('aria-expanded', expanded[s] ? 'true' : 'false');
+        tg.setAttribute('aria-controls', 'secPanel' + s);
+        tg.appendChild(make('span', null, '단원·섹션 선택'));
+        tg.appendChild(make('span', 'sec-sum', !inSel ? '선택 안 함'
+          : onCnt === allIds.length ? '전체 ' + allIds.length + '개' : allIds.length + '개 중 ' + onCnt + '개'));
+        var caret = make('span', 'caret');
+        caret.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        tg.appendChild(caret);
+        tg.addEventListener('click', function () {
+          expanded[s] = !expanded[s];
+          focusKey = 'tg-' + s;
+          renderHome();
+        });
+        item.appendChild(tg);
+        if (expanded[s]) item.appendChild(renderSecPanel(s, units, allIds, inSel, stats));
+      }
+      el.subjectList.appendChild(item);
     });
-    el.btnSelectAll.textContent = store.sel.length === 4 ? '전체 해제' : '전체 선택';
+    var allOn = store.sel.length === 4 && !Object.keys(store.off).length;
+    el.btnSelectAll.textContent = allOn ? '전체 해제' : '전체 선택';
+    if (focusKey) {
+      var f = el.subjectList.querySelector('[data-focus="' + focusKey + '"]');
+      if (f) f.focus();
+      focusKey = null;
+    }
 
     // 문제 출처 (선택한 과목 기준 문항 수)
     el.originList.textContent = '';
@@ -237,6 +310,98 @@
     else if (resumable) el.btnPrimary.textContent = '이어서 풀기 (' + d.pos + '/' + d.ids.length + ')';
     else if (!total) el.btnPrimary.textContent = '해당하는 문제가 없어요';
     else el.btnPrimary.textContent = total + '문항 랜덤 풀기';
+  }
+
+  /* ---------- 단원·섹션 선택 ---------- */
+  var CHECK_SVG = '<svg class="tick" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+    '<svg class="dash" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
+  var expanded = {};    // 과목별 섹션 목록 펼침 여부 (저장하지 않음)
+  var focusKey = null;  // 다시 그린 뒤 포커스를 돌려줄 버튼
+
+  // 현재 출처 기준 섹션별 문항 수·푼 문항 수
+  function sectionStats() {
+    var st = {};
+    BANK.forEach(function (q) {
+      if (!originOk(q, store.origin)) return;
+      var k = secOf(q), x = st[k] || (st[k] = { n: 0, seen: 0 });
+      x.n++;
+      if (store.hist[q.id]) x.seen++;
+    });
+    return st;
+  }
+  // 과목에 실제 문항이 있는 단원·섹션만 (분류되지 않은 문항이 있으면 맨 끝에 '미분류')
+  function subjectUnits(s) {
+    var has = {};
+    BANK.forEach(function (q) { if (q.subject === s) has[secOf(q)] = 1; });
+    var list = (UNITS[s] || []).map(function (u) {
+      return { id: u.id, name: u.name, sections: u.sections.filter(function (x) { return has[x.id]; }) };
+    }).filter(function (u) { return u.sections.length; });
+    if (has[noSecId(s)]) list.push({ id: noSecId(s), name: '미분류', sections: [{ id: noSecId(s), name: '미분류' }] });
+    return list;
+  }
+  function sectionIds(units) {
+    var a = [];
+    units.forEach(function (u) { u.sections.forEach(function (x) { a.push(x.id); }); });
+    return a;
+  }
+  function clearOff(ids) { ids.forEach(function (k) { delete store.off[k]; }); }
+  function setSubject(s, on) {
+    var i = store.sel.indexOf(s);
+    if (on && i < 0) { store.sel.push(s); store.sel.sort(); }
+    if (!on && i >= 0) store.sel.splice(i, 1);
+  }
+  function checkState(ids) {
+    var on = ids.filter(function (k) { return !store.off[k]; }).length;
+    return on === ids.length ? 'true' : on ? 'mixed' : 'false';
+  }
+  // ids 묶음(단원 또는 섹션 하나)을 켜고 끈다. 선택 안 된 과목에서 누르면 그 묶음만 켜진 채로 과목을 선택한다
+  function toggleSections(s, ids, allIds, key) {
+    if (store.sel.indexOf(s) < 0) {
+      setSubject(s, true);
+      allIds.forEach(function (k) { if (ids.indexOf(k) < 0) store.off[k] = 1; else delete store.off[k]; });
+    } else {
+      var allOn = ids.every(function (k) { return !store.off[k]; });
+      ids.forEach(function (k) { if (allOn) store.off[k] = 1; else delete store.off[k]; });
+      // 마지막 섹션까지 끄면 과목 선택도 해제
+      if (allIds.every(function (k) { return store.off[k]; })) { setSubject(s, false); clearOff(allIds); }
+    }
+    save();
+    focusKey = key;
+    renderHome();
+  }
+  function secButton(cls, label, ids, s, allIds, inSel, stats, key) {
+    var n = 0, seen = 0;
+    ids.forEach(function (k) { var x = stats[k]; if (x) { n += x.n; seen += x.seen; } });
+    var b = make('button', cls);
+    b.type = 'button';
+    b.dataset.focus = key;
+    b.setAttribute('role', 'checkbox');
+    b.setAttribute('aria-checked', inSel ? checkState(ids) : 'false');
+    var chk = make('span', 'mini-check');
+    chk.innerHTML = CHECK_SVG;
+    b.appendChild(chk);
+    b.appendChild(make('span', 'sec-name', label));
+    b.appendChild(make('span', 'sec-cnt', seen + '/' + n));
+    b.setAttribute('aria-label', label + ', ' + n + '문항 중 ' + seen + '문항 풀었음');
+    b.addEventListener('click', function () { toggleSections(s, ids, allIds, key); });
+    return b;
+  }
+  function renderSecPanel(s, units, allIds, inSel, stats) {
+    var p = make('div', 'sec-panel');
+    p.id = 'secPanel' + s;
+    p.appendChild(make('p', 'sec-hint', '숫자는 푼 문항/전체 문항이에요. 단원을 누르면 그 단원 섹션을 한꺼번에 고르거나 풀어요.'));
+    units.forEach(function (u) {
+      var ids = u.sections.map(function (x) { return x.id; });
+      var g = make('div', 'unit-group');
+      g.appendChild(secButton('unit-btn', u.name, ids, s, allIds, inSel, stats, 'u-' + u.id));
+      if (u.id !== noSecId(s)) {
+        u.sections.forEach(function (x) {
+          g.appendChild(secButton('sec-btn', x.name, [x.id], s, allIds, inSel, stats, 's-' + x.id));
+        });
+      }
+      p.appendChild(g);
+    });
+    return p;
   }
 
   function newDeck() {
@@ -440,7 +605,9 @@
     toast(store.star[cur.id] ? '별표 문제에 추가했어요' : '별표를 해제했어요');
   });
   el.btnSelectAll.addEventListener('click', function () {
-    store.sel = store.sel.length === 4 ? [] : [1, 2, 3, 4];
+    var allOn = store.sel.length === 4 && !Object.keys(store.off).length;
+    store.sel = allOn ? [] : [1, 2, 3, 4];
+    store.off = {};
     save();
     renderHome();
   });

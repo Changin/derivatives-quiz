@@ -5,6 +5,7 @@
 ## 구성
 - `index.html` · `css/style.css` · `js/app.js` — 앱
 - `js/cloud.js` · `js/firebase-config.js` — 구글 로그인, 승인 확인, 문제·기록 불러오기(Firebase)
+- `js/taxonomy.js` — 과목 > 단원 > 섹션 구조 (앱 화면과 관리자 도구가 같이 사용)
 - `firestore.rules` — Firestore 보안 규칙 (승인된 계정만 문제·기록 접근)
 - `admin/quiz-admin.mjs` — 로컬 관리자 도구 (문제 검증·업로드, 사용자 승인·취소)
 - `data/src/*.json` — 단원별 원본 문제 파일. **로컬에만 두고 git에는 올리지 않습니다** (`.gitignore`)
@@ -37,6 +38,7 @@
 $env:GOOGLE_APPLICATION_CREDENTIALS = 'C:\Users\<사용자>\keys\derivatives-quiz-xxxx.json'
 
 node quiz-admin.mjs check                      # data/src/*.json 검증만 (키 불필요)
+node quiz-admin.mjs classify [--write]         # 섹션(sec) 미리보기 / sec 없는 문항에 채우기 (키 불필요)
 node quiz-admin.mjs upload                     # 검증 후 업로드 (로컬에 없는 문서는 Firestore에서도 삭제)
 node quiz-admin.mjs approve friend@gmail.com   # 승인 (여러 개 가능)
 node quiz-admin.mjs revoke friend@gmail.com    # 승인 취소
@@ -60,6 +62,14 @@ node quiz-admin.mjs list                       # 승인 명단
 - 시작 화면의 **문제 출처**에서 **교안 문제**, **자체 제작**, **둘 다** 중 하나를 고릅니다. 출제범위·풀이 방식과 함께 적용됩니다.
 - 문항에 `source` 필드(예: `"예제"`, `"확인문제"`)가 있으면 교안 문제, 없으면 자체 제작 문제로 분류합니다. 새 문제를 추가할 때 이 기준에 맞춰 `source`를 넣거나 빼 주세요.
 - 고른 값은 학습 기록과 함께 계정에 저장됩니다. 출처를 바꾸면 이어풀기 덱이 새로 만들어집니다.
+
+## 단원·섹션 선택
+- 출제범위의 과목 카드 아래 **단원·섹션 선택**을 펼치면 단원(교안 한 권)과 섹션(교안의 장)을 골라 풀 수 있습니다. 단원을 누르면 그 단원 섹션을 한꺼번에 고르거나 풉니다. 숫자는 `푼 문항/전체 문항`입니다.
+- 구조는 `js/taxonomy.js`에 있습니다. 과목 > 단원 > 섹션 순서이고, 섹션마다 교안 시작 페이지(`from`)가 적혀 있습니다.
+- 문항마다 `sec` 필드(섹션 id, 예: `"1-3-2"`)가 있어야 합니다. `check`는 `sec`이 없거나 구조에 없는 값이면 실패합니다.
+- 새 문항은 `node quiz-admin.mjs classify`로 확인하고 `classify --write`로 채웁니다. `ref`의 교안 이름과 첫 페이지로 섹션을 정합니다(예: `1과목_03 금리선물옵션 p.43` → 금리선물).
+  - 이미 `sec`이 있는 문항은 건드리지 않습니다. 강의 끝 확인문제처럼 페이지가 다른 장에 걸린 문항은 `sec`을 직접 고쳐 두었고, 그 목록은 `classify` 실행 결과에 `유지`로 표시됩니다.
+  - `--force`를 붙이면 직접 고친 값까지 모두 페이지 기준으로 다시 계산하니 주의하세요.
 
 ## 학습 기록
 - 승인된 계정으로 로그인하면 푼 기록·오답·별표·이어풀기 상태가 Firestore `users/{uid}` 문서 하나에 자동 저장되고, 다른 기기에서도 이어집니다. 이름·이메일은 저장하지 않습니다.

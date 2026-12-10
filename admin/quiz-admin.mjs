@@ -3,6 +3,8 @@
  * 퀴즈 관리자 도구 (로컬 PC에서만 실행)
  *
  *   node quiz-admin.mjs check                 data/src/*.json 검증만 (인증 불필요)
+ *   node quiz-admin.mjs classify [--write]    ref 의 교안·페이지로 섹션(sec)을 계산해 보여줌. --write 면 sec 없는 문항에 채워 저장
+ *                                             (--force 를 함께 주면 이미 있는 sec 도 다시 계산한 값으로 덮어씀)
  *   node quiz-admin.mjs upload                검증 후 Firestore questions 컬렉션에 업로드 (로컬에 없는 문서는 삭제)
  *   node quiz-admin.mjs approve <이메일...>   승인 명단에 추가
  *   node quiz-admin.mjs revoke <이메일...>    승인 명단에서 삭제
@@ -11,28 +13,72 @@
  * 인증: Firebase 서비스 계정 키(JSON) 경로를 --key 로 주거나 GOOGLE_APPLICATION_CREDENTIALS 환경변수로 지정.
  *       키 파일은 관리자 권한 전체를 가지므로 저장소 폴더 밖에 두고 절대 커밋하지 마세요.
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = join(HERE, '..', 'data', 'src');
+const TAXONOMY_FILE = join(HERE, '..', 'js', 'taxonomy.js');
 const MAX_DOC_BYTES = 900 * 1024; // Firestore 문서 한도(1 MiB)보다 여유 있게
 const EMAIL_RE = /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/;
 
 function fail(msg) { console.error('오류: ' + msg); process.exit(1); }
 
 function parseArgs(argv) {
-  const out = { cmd: argv[0], rest: [], key: process.env.GOOGLE_APPLICATION_CREDENTIALS || '' };
+  const out = { cmd: argv[0], rest: [], key: process.env.GOOGLE_APPLICATION_CREDENTIALS || '', write: false, force: false };
   for (let i = 1; i < argv.length; i++) {
     if (argv[i] === '--key') out.key = argv[++i] || '';
+    else if (argv[i] === '--write') out.write = true;
+    else if (argv[i] === '--force') out.force = true;
     else out.rest.push(argv[i]);
   }
   return out;
 }
 
-/* ---------- 문제 검증 (예전 build-data.ps1 과 같은 기준 + 과목 번호 확인) ---------- */
-function loadSources() {
+/* ---------- 과목 > 단원 > 섹션 구조 (앱과 같은 js/taxonomy.js 를 읽음) ---------- */
+function loadTaxonomy() {
+  const ctx = { window: {} };
+  try {
+    vm.runInNewContext(readFileSync(TAXONOMY_FILE, 'utf8'), ctx, { filename: TAXONOMY_FILE });
+  } catch (e) {
+    fail(`섹션 구조 파일을 읽지 못했어요: ${TAXONOMY_FILE} (${e.message})`);
+  }
+  const tax = ctx.window.TAXONOMY;
+  if (!Array.isArray(tax)) fail('js/taxonomy.js 에 window.TAXONOMY 배열이 없어요.');
+  const secs = new Map();   // id → { subject, unit, section }
+  const units = [];
+  for (const s of tax) for (const u of s.units) {
+    units.push({ ...u, subject: s.subject });
+    u.sections.forEach((sec, i) => {
+      if (secs.has(sec.id)) fail(`js/taxonomy.js: 섹션 id 중복 ${sec.id}`);
+      if (i > 0 && !(sec.from > u.sections[i - 1].from)) fail(`js/taxonomy.js: ${sec.id} 시작 페이지가 앞 섹션보다 커야 해요`);
+      secs.set(sec.id, { subject: s.subject, unit: u, section: sec });
+    });
+  }
+  return { secs, units };
+}
+
+/* ref 예: "1과목_03 금리선물옵션 p.43~44", "s4_law p.014 관련문항" → 교안(단원)과 첫 페이지로 섹션을 정한다 */
+function classifyItem(q, tax) {
+  const ref = String(q.ref || '');
+  const unit = tax.units.find((u) => u.refs.some((k) => ref.startsWith(k + ' ') || ref === k));
+  if (!unit) return { error: `ref 의 교안을 알 수 없음: "${ref}"` };
+  if (unit.subject !== q.subject) return { error: `과목 불일치: ${q.subject}과목 문항인데 ref 는 ${unit.subject}과목 교안 (${ref})` };
+  const m = ref.match(/p\.?\s*0*(\d+)/);
+  if (!m) return { error: `ref 에 페이지가 없음: "${ref}"` };
+  const page = Number(m[1]);
+  if (page < 1 || page > unit.pages) return { error: `페이지 범위 밖: p.${page} (교안 ${unit.pages}쪽) "${ref}"` };
+  let sec = unit.sections[0];
+  for (const s of unit.sections) if (s.from <= page) sec = s;
+  return { sec: sec.id, unit, page };
+}
+
+/* ---------- 문제 검증 (예전 build-data.ps1 과 같은 기준 + 과목 번호·섹션 확인) ---------- */
+function loadSources(opts = {}) {
+  const tax = opts.requireSec === false ? null : loadTaxonomy();
+  const noSec = [];
   let names;
   try {
     names = readdirSync(SRC_DIR).filter((n) => n.toLowerCase().endsWith('.json')).sort();
@@ -63,13 +109,84 @@ function loadSources() {
       if (!ok) fail(`${name}: 형식이 올바르지 않은 문항 (${id || '(id 없음)'})`);
       if (seen.has(id)) fail(`중복 id ${id}: ${seen.get(id)}, ${name}`);
       seen.set(id, name);
+      if (tax) {
+        if (x.sec === undefined) noSec.push(id);
+        else {
+          const s = tax.secs.get(x.sec);
+          if (!s) fail(`${name}: ${id} 의 sec "${x.sec}" 은 js/taxonomy.js 에 없는 섹션이에요`);
+          if (s.subject !== x.subject) fail(`${name}: ${id} 는 ${x.subject}과목인데 sec ${x.sec} 은 ${s.subject}과목 섹션이에요`);
+        }
+      }
     }
     const data = JSON.stringify(items);
     const bytes = Buffer.byteLength(data, 'utf8');
     if (bytes > MAX_DOC_BYTES) fail(`${name}: ${bytes} bytes — 문서 하나 한도를 넘어요. 파일을 나눠 주세요.`);
     docs.push({ id: docId, name, items, data, bytes });
   }
+  if (noSec.length) {
+    fail(`섹션(sec)이 없는 문항 ${noSec.length}개: ${noSec.slice(0, 8).join(', ')}${noSec.length > 8 ? ' …' : ''}\n` +
+      '→ node quiz-admin.mjs classify 로 확인한 뒤 classify --write 로 채우세요.');
+  }
   return docs;
+}
+
+/* sec 키를 chapter 바로 뒤에 넣어 원래 필드 순서를 유지 */
+function withSec(q, sec) {
+  const o = {};
+  let placed = false;
+  for (const [k, v] of Object.entries(q)) {
+    if (k === 'sec') continue;
+    o[k] = v;
+    if (k === 'chapter') { o.sec = sec; placed = true; }
+  }
+  if (!placed) o.sec = sec;
+  return o;
+}
+
+function classify(args) {
+  const tax = loadTaxonomy();
+  const docs = loadSources({ requireSec: false });
+  const counts = new Map();
+  const errors = [];
+  const changed = [];
+  const kept = [];
+  for (const d of docs) {
+    d.next = d.items.map((q) => {
+      // 이미 sec 이 있으면(직접 고친 값 포함) 그대로 둔다. --force 일 때만 페이지 기준 값으로 다시 계산
+      if (q.sec !== undefined && !args.force) {
+        counts.set(q.sec, (counts.get(q.sec) || 0) + 1);
+        const r = classifyItem(q, tax);
+        if (!r.error && r.sec !== q.sec) kept.push(`${q.id}: ${q.sec} 유지 (페이지 기준이면 ${r.sec})`);
+        return q;
+      }
+      const r = classifyItem(q, tax);
+      if (r.error) { errors.push(`${d.name} ${q.id}: ${r.error}`); return q; }
+      counts.set(r.sec, (counts.get(r.sec) || 0) + 1);
+      if (q.sec === r.sec) return q;
+      changed.push(`${q.id}: ${q.sec || '(없음)'} → ${r.sec}`);
+      return withSec(q, r.sec);
+    });
+  }
+  for (const s of tax.units) {
+    const n = s.sections.reduce((a, x) => a + (counts.get(x.id) || 0), 0);
+    console.log(`${s.subject}과목 ${s.id} ${s.name} (${n})`);
+    for (const x of s.sections) console.log(`    ${x.id.padEnd(7)} ${String(counts.get(x.id) || 0).padStart(4)}  ${x.name}`);
+  }
+  console.log(`분류 ${[...counts.values()].reduce((a, b) => a + b, 0)}문항 · 새로 채울 문항 ${changed.length}개 · 직접 정한 sec 유지 ${kept.length}개 · 문제 ${errors.length}건`);
+  kept.forEach((e) => console.log('  = ' + e));
+  errors.forEach((e) => console.log('  ! ' + e));
+  if (!args.write) { if (changed.length) console.log('저장하려면 --write 를 붙여 다시 실행하세요.'); return; }
+  if (errors.length) fail('분류하지 못한 문항이 있어 저장하지 않았어요. ref 를 고치거나 sec 을 직접 넣어 주세요.');
+  let files = 0;
+  for (const d of docs) {
+    if (d.next.every((q, i) => q === d.items[i])) continue;
+    const raw = readFileSync(join(SRC_DIR, d.name), 'utf8');
+    const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+    const text = JSON.stringify(d.next, null, 2).replace(/\n/g, eol) + (/\r?\n$/.test(raw) ? eol : '');
+    writeFileSync(join(SRC_DIR, d.name), text, 'utf8');
+    files++;
+  }
+  console.log(`저장 완료: ${files}개 파일, ${changed.length}문항에 sec 기록`);
 }
 
 function printSummary(docs) {
@@ -131,6 +248,10 @@ async function main() {
       console.log('검증 통과');
       break;
     }
+    case 'classify': {
+      classify(args);
+      break;
+    }
     case 'upload': {
       const docs = loadSources();
       printSummary(docs);
@@ -167,7 +288,7 @@ async function main() {
       break;
     }
     default:
-      console.log('사용법: node quiz-admin.mjs <check|upload|approve|revoke|list> [이메일...] [--key 키.json]');
+      console.log('사용법: node quiz-admin.mjs <check|classify|upload|approve|revoke|list> [이메일...] [--write] [--force] [--key 키.json]');
       process.exit(args.cmd ? 1 : 0);
   }
 }
